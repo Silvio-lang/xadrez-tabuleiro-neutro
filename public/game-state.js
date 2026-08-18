@@ -1,50 +1,39 @@
 /* game-state.js */
-// Manages the central game state, including the Chess.js instance and game history.
+// Gerencia o estado central do jogo, instância do Chess.js e histórico
 
-// Import necessary functions from ui.js and stockfish-manager.js
 import { criarTabuleiro, atualizarInfo, atualizarEstadoJogo, mostrarMensagemTemporaria, setCasaSelecionada, atualizarAvaliacao, mostrarCor } from './ui.js';
 import { jogadaIA, avaliarJogadaAtual } from './stockfish-manager.js';
 
-// Game state variables
-let jogo = new window.Chess(); // Initialize Chess.js instance
-let historicoJogadas = []; // Array to store game history
-let indiceAtual = 0; // Current index in the history array
-let corUsuario = 'w'; // User's chosen color
-let modoJogo = "humano-ia"; // Game mode
-let nomeJogador1 = ""; // Name for player 1
-let nomeJogador2 = ""; // Name for player 2
-let partidaIniciada = false; // Flag indicating if a game is currently in progress
+// Variáveis de estado do jogo
+let jogo = new window.Chess(); 
+let historicoJogadas = []; 
+let indiceAtual = 0; 
+let corUsuario = 'w'; 
+let modoJogo = "humano-ia"; 
+let nomeJogador1 = ""; 
+let nomeJogador2 = ""; 
+let partidaIniciada = false; 
 
-// Variables to track last moves for UI highlighting
+// Destaques visuais
 let ultimaCasaIA = null;
 let origemCasaIA = null;
 let ultimaCasaHumano = null;
 
-// Evaluation score
+// Pontuação e capturas
 let scoreAtual = 0;
-
-// Captured pieces state
 let capturedPieces = {
     w: {},
     b: {}
 };
 
-/**
- * Trigger the AI move manually.
- * This is called by the "Jogue" button in UI.js.
- */
 export function fazerJogadaIA() {
     const gameState = getGameState();
-    // Verifica se é modo IA, se o jogo não acabou e se é a vez da IA
     if (gameState.modoJogo === "humano-ia" && !jogo.game_over() && jogo.turn() !== gameState.corUsuario) {
          mostrarMensagemTemporaria(`IA (${mostrarCor(jogo.turn())}) a jogar...`, 2000);
-         setTimeout(jogadaIA, 500); // Dispara a IA
+         setTimeout(jogadaIA, 500);
     }
 }
 
-/**
- * Initializes a new game with the specified configuration.
- */
 export function iniciarNovoJogo(modo, cor, nome1, nome2) {
     console.log(`iniciarNovoJogo() chamado. Modo: ${modo}, Cor: ${cor}`);
     
@@ -56,7 +45,6 @@ export function iniciarNovoJogo(modo, cor, nome1, nome2) {
         return;
     }
 
-    // Reset game state variables
     historicoJogadas = [];
     indiceAtual = 0;
     corUsuario = cor;
@@ -70,17 +58,14 @@ export function iniciarNovoJogo(modo, cor, nome1, nome2) {
     scoreAtual = 0;
     capturedPieces = { w: {}, b: {} };
 
-    // Add the initial position to history
     historicoJogadas.push({ fen: jogo.fen(), score: scoreAtual, captured: JSON.parse(JSON.stringify(capturedPieces)) });
     indiceAtual = 1;
 
-    // Update UI elements
     criarTabuleiro();
     atualizarInfo();
     atualizarEstadoJogo();
     atualizarAvaliacao();
 
-    // If in Human vs IA mode and IA plays first (user chose black)
     if (modo === "humano-ia" && jogo.turn() !== corUsuario) {
         mostrarMensagemTemporaria(`IA (${mostrarCor(jogo.turn())}) a jogar...`, 2000);
         setTimeout(jogadaIA, 500);
@@ -91,19 +76,10 @@ export function iniciarNovoJogo(modo, cor, nome1, nome2) {
     }
 }
 
-/**
- * Attempts to move a piece from a source square to a target square.
- */
-/**
- * Attempts to move a piece from a source square to a target square.
- */
 export function moverPeca(source, target, promotion = 'q') {
-    
     const jogo = getJogoInstance();
     let gameState = getGameState();
 
-    // TRAVA DE SEGURANÇA REDE/LOCAL: 
-    // Impede mover se o jogo não iniciou, acabou, ou se a peça/turno não pertence ao usuário ativo
     if (!gameState.partidaIniciada || jogo.game_over() || jogo.turn() !== gameState.corUsuario) {
         console.log("moverPeca(): Movimento não permitido. Não é seu turno ou suas peças.");
         setCasaSelecionada(null); 
@@ -111,18 +87,15 @@ export function moverPeca(source, target, promotion = 'q') {
         return;
     }
 
-    // Tenta fazer a jogada
     const jogada = jogo.move({
         from: source,
         to: target,
         promotion: promotion 
     });
 
-    // Se a jogada foi válida...
     if (jogada) {
         console.log(`moverPeca(): Jogada válida feita: ${jogada.from}${jogada.to}`);
 
-        // Atualizar Capturas
         if (jogada.captured) {
             const capturerColor = jogada.color; 
             const capturedPieceType = jogada.captured;
@@ -134,10 +107,8 @@ export function moverPeca(source, target, promotion = 'q') {
             gameState.capturedPieces[capturedPieceColor][capturedPieceType]++;
         }
 
-        // Atualizar Estado da Jogada Humana e Histórico
         gameState.ultimaCasaHumano = jogada.to; 
         
-        // --- Atualizar Histórico (Limpar futuro e adicionar posição atual) ---
         gameState.historicoJogadas = gameState.historicoJogadas.slice(0, gameState.indiceAtual);
         gameState.historicoJogadas.push({ 
             fen: jogo.fen(), 
@@ -146,34 +117,40 @@ export function moverPeca(source, target, promotion = 'q') {
         });
         gameState.indiceAtual = gameState.historicoJogadas.length; 
 
-        // Atualiza UI
         criarTabuleiro(); 
         atualizarInfo();
         atualizarEstadoJogo(); 
-        atualizarAvaliacao();
 
-        // Lógica Pós-Movimento
+        // Transmissão via Socket para partida Online
+        const socketAtivo = typeof socket !== 'undefined' ? socket : (typeof window !== 'undefined' ? window.socket : null);
+        
+        if (socketAtivo) {
+            console.log("DEBUG [Cliente Emissor]: Enviando jogada via Socket...", jogada);
+            socketAtivo.emit('jogadaOponente', {
+                from: jogada.from,
+                to: jogada.to,
+                promotion: jogada.promotion
+            });
+        }
+
         if (jogo.game_over()) {
             gameState.partidaIniciada = false;
             setGameState(gameState);
             atualizarEstadoJogo(); 
         } else {
             atualizarInfo();
-            avaliarJogadaAtual(); 
+            if (gameState.modoJogo === "humano-ia" && typeof avaliarJogadaAtual === 'function') {
+                avaliarJogadaAtual(); 
+            }
         }
 
     } else {
-        // Se a jogada foi inválida
         mostrarMensagemTemporaria("Jogada inválida!", 2000); 
         setCasaSelecionada(null); 
         criarTabuleiro(); 
     }
 }
 
-/**
- * Função utilitária para carregar uma posição do histórico
- * @param {object} position - O objeto de estado {fen, score, captured}
- */
 function carregarPosicaoHistorico(position) {
     const loadResult = jogo.load(position.fen);
     if (loadResult === false) {
@@ -182,87 +159,58 @@ function carregarPosicaoHistorico(position) {
         return false;
     }
 
-    // 1. Criar um novo objeto de estado com base no estado atual
     let newState = getGameState();
-
-    // 2. Aplicar as propriedades históricas
     newState.scoreAtual = position.score || 0;
     newState.capturedPieces = JSON.parse(JSON.stringify(position.captured || { w: {}, b: {} }));
-    
-    // 3. Manter o índice de histórico atualizado
     newState.indiceAtual = indiceAtual; 
 
-    // 4. Limpar indicadores visuais específicos de UI para navegação
     newState.ultimaCasaIA = null;
     newState.origemCasaIA = null;
     newState.ultimaCasaHumano = null;
     newState.casaSelecionada = null;
-    setCasaSelecionada(null); // Limpa o estado de seleção global
+    setCasaSelecionada(null); 
 
-    // 5. Atualizar o estado global (sem recarregar o FEN, que já foi carregado acima)
     setGameState(newState, true);
-    
     return true;
 }
 
-
-/**
- * Navigates back one move in the game history.
- */
 export function voltarJogada() {
     const gameState = getGameState();
 
     if (gameState.indiceAtual > 1) {
-        console.log("voltando jogada...");
-        indiceAtual--; // Decrementa a variável global diretamente
+        indiceAtual--;
         const previousPosition = historicoJogadas[indiceAtual - 1];
 
         if (carregarPosicaoHistorico(previousPosition)) {
              mostrarMensagemTemporaria(`Voltando para a jogada ${Math.floor((indiceAtual - 1) / 2)}.`, 1500);
         } else {
-            // Reverter o índice se o carregamento falhar
             indiceAtual++;
         }
-
     } else {
-        console.log("voltando jogada: Já na primeira jogada.");
         mostrarMensagemTemporaria("Já na primeira jogada.", 1500);
     }
 }
 
-/**
- * Navigates forward one move in the game history.
- */
 export function avancarJogada() {
-    const gameState = getGameState();
-
-    if (indiceAtual < historicoJogadas.length) { // Usa a variável global diretamente
-        console.log("avancando jogada...");
-        indiceAtual++; // Incrementa a variável global diretamente
+    if (indiceAtual < historicoJogadas.length) {
+        indiceAtual++;
         const nextPosition = historicoJogadas[indiceAtual - 1];
 
         if (carregarPosicaoHistorico(nextPosition)) {
             mostrarMensagemTemporaria(`Avançando para a jogada ${Math.floor((indiceAtual - 1) / 2)}.`, 1500);
         } else {
-            // Reverter o índice se o carregamento falhar
             indiceAtual--;
         }
-
     } else {
-        console.log("avancando jogada: Já na última jogada.");
         mostrarMensagemTemporaria("Já na última jogada.", 1500);
     }
 }
 
-/**
- * Resumes the game from the current position in the history.
- */
 export function continuarAPartirDaqui() {
     const gameState = getGameState();
     const jogo = getJogoInstance();
 
-    if (gameState.partidaIniciada && indiceAtual < historicoJogadas.length) { // Usa a variável global diretamente
-        // Altera as variáveis globais diretamente antes de chamar setGameState
+    if (gameState.partidaIniciada && indiceAtual < historicoJogadas.length) {
         historicoJogadas = historicoJogadas.slice(0, indiceAtual);
         indiceAtual = historicoJogadas.length;
 
@@ -270,31 +218,21 @@ export function continuarAPartirDaqui() {
         origemCasaIA = null;
         ultimaCasaHumano = null;
 
-        // setGameState carrega as variáveis globais do objeto state.
-        // Como alteramos as globais (historicoJogadas, indiceAtual), vamos obter o novo estado 
-        // para persistir a limpeza dos indicadores e o novo histórico.
         const newState = getGameState();
         setGameState(newState);
         mostrarMensagemTemporaria("Continuando a partir desta posição.", 2000);
 
-        // Se ao retomar for a vez da IA, deixamos ela jogar (comportamento padrão de retomada)
         if (gameState.modoJogo === "humano-ia" && jogo.turn() !== gameState.corUsuario && !jogo.game_over()) {
              mostrarMensagemTemporaria(`IA (${mostrarCor(jogo.turn())}) a jogar...`, 2000);
              setTimeout(jogadaIA, 500);
         }
-
     } else if (!gameState.partidaIniciada) {
          mostrarMensagemTemporaria("Nenhuma partida iniciada.", 2000);
-    }
-    else {
+    } else {
          mostrarMensagemTemporaria("Já na última jogada.", 2000);
     }
 }
 
-
-/**
- * Gets the current game state object.
- */
 export function getGameState() {
     return {
         jogo: jogo.fen(),
@@ -313,14 +251,7 @@ export function getGameState() {
     };
 }
 
-/**
- * Sets the entire game state from a provided state object.
- * @param {object} state - The state object to load.
- * @param {boolean} [skipFenLoad=false] - Se verdadeiro, ignora o carregamento do FEN de state.jogo.
- */
 export function setGameState(state, skipFenLoad = false) {
-    console.log("setGameState() called with state:", state, "skipFenLoad:", skipFenLoad);
-
     if (!jogo) {
         try {
             jogo = new window.Chess(); 
@@ -330,17 +261,13 @@ export function setGameState(state, skipFenLoad = false) {
         }
     }
 
-    // --- CRÍTICO: Só carrega FEN se skipFenLoad for falso ---
     if (!skipFenLoad && state && typeof state.jogo === 'string' && state.jogo !== '') {
         const loadResult = jogo.load(state.jogo);
         if (loadResult === false) {
              mostrarMensagemTemporaria("Erro: Posição de jogo inválida.", 5000);
         }
     }
-    // --- FIM DA CORREÇÃO ---
 
-
-    // Atualiza as variáveis globais de estado do módulo
     historicoJogadas = Array.isArray(state.historicoJogadas) ? state.historicoJogadas : [];
     indiceAtual = typeof state.indiceAtual === 'number' ? state.indiceAtual : 0;
     corUsuario = typeof state.corUsuario === 'string' ? state.corUsuario : 'w';
@@ -349,7 +276,6 @@ export function setGameState(state, skipFenLoad = false) {
     nomeJogador2 = typeof state.nomeJogador2 === 'string' ? state.nomeJogador2 : "";
     partidaIniciada = typeof state.partidaIniciada === 'boolean' ? state.partidaIniciada : false;
     
-    // As variáveis de UI (última casa) devem ser atualizadas aqui
     ultimaCasaIA = typeof state.ultimaCasaIA === 'string' || state.ultimaCasaIA === null ? state.ultimaCasaIA : null;
     origemCasaIA = typeof state.origemCasaIA === 'string' || state.origemCasaIA === null ? state.origemCasaIA : null;
     ultimaCasaHumano = typeof state.ultimaCasaHumano === 'string' || state.ultimaCasaHumano === null ? state.ultimaCasaHumano : null;
@@ -360,7 +286,6 @@ export function setGameState(state, skipFenLoad = false) {
         ? JSON.parse(JSON.stringify(state.capturedPieces))
         : { w: {}, b: {} };
 
-    // Update UI
     if (jogo) {
         criarTabuleiro();
         atualizarInfo(); 
@@ -369,23 +294,14 @@ export function setGameState(state, skipFenLoad = false) {
     }
 }
 
-/**
- * Gets the current Chess.js instance.
- */
 export function getJogoInstance() {
     return jogo;
 }
 
-/**
- * Sets the current evaluation score.
- */
 export function setScoreAtual(score) {
     scoreAtual = score;
 }
 
-/**
- * Gets the current captured pieces state.
- */
 export function getCapturedPieces() {
     return capturedPieces;
 }

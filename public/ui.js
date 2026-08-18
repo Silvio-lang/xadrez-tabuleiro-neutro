@@ -100,13 +100,12 @@ function criarTabuleiro() {
     const gameState = getGameState(); 
 
     // Reset de variáveis se for um jogo novo (histórico vazio ou reiniciado)
-    // Isso garante que as pontuações totalizadas sejam zeradas no início da partida.
     if (gameState.historicoJogadas.length === 0) {
         performanceBrancas = 0;
         performancePretas = 0;
         notaUltimaBrancas = 0;
         notaUltimaPretas = 0;
-        scoreEstavelAnterior = 30; // Volta para o valor base inicial do xadrez (~0.3 vantagem branca inicial)
+        scoreEstavelAnterior = 30; // Volta para o valor base inicial do xadrez
         if (timerEstabilizacao) clearTimeout(timerEstabilizacao);
     }
 
@@ -124,6 +123,7 @@ function criarTabuleiro() {
         btnConfirmarEl.style.display = aguardandoConfirmacao ? "inline-block" : "none";
     }
 
+    // Define a perspectiva: se o jogador for Pretas ('b'), gira o tabuleiro colocando a casa 'h1' na orientação correta
     const perspective = gameState.corUsuario === 'w' ? 'white' : 'black';
     const files = perspective === 'white' ? ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] : ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
     const ranks = perspective === 'white' ? ['8', '7', '6', '5', '4', '3', '2', '1'] : ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -159,7 +159,8 @@ function criarTabuleiro() {
                 casa.appendChild(indicador);
             }
 
-            if (!aguardandoConfirmacao && !jogo.game_over() && (gameState.modoJogo === "humano-humano" || (gameState.modoJogo === "humano-ia" && jogo.turn() === gameState.corUsuario))) {
+            // CORREÇÃO CRÍTICA DE TURNO: Só habilita cliques se a vez da jogada pertencer à cor do usuário local
+            if (!aguardandoConfirmacao && !jogo.game_over() && jogo.turn() === gameState.corUsuario) {
                 const peçaAtual = jogo.get(posicao);
                 
                 if (peçaAtual && peçaAtual.color === jogo.turn()) {
@@ -675,18 +676,12 @@ function voltarAoJogo() {
 
     if (manualEl) manualEl.style.display = "none";
     if (gerenciarTreinosEl) gerenciarTreinosEl.style.display = "none";
-
-    atualizarInfo();
-    atualizarEstadoJogo();
 }
 
-/**
- * Updates the main info area (turn, player names, move count).
- */
+
 function atualizarInfo() {
     if (!infoEl) return;
     const jogo = getJogoInstance();
-
     if (!jogo) {
         infoEl.innerHTML = '<strong>Aguardando Iniciar Partida...</strong>';
         return;
@@ -698,7 +693,12 @@ function atualizarInfo() {
 
     let texto;
     if (gameState.modoJogo === "humano-humano") {
-        texto = `Suas peças: ${mostrarCor(gameState.corUsuario)} | A jogar: ${mostrarCor(jogo.turn())}`;
+        const jog1 = gameState.nomeJogador1 || "Jogador 1";
+        const jog2 = gameState.nomeJogador2 || "Jogador 2";
+        const jogadorDaVez = jogo.turn() === gameState.corUsuario ? jog1 : jog2;
+        
+        // Mantém apenas a indicação da vez de jogar, evitando duplicar os nomes do topo
+        texto = `A jogar: ${jogadorDaVez} (${mostrarCor(jogo.turn())})`;
         infoEl.innerHTML = `<strong>${texto} | Jogadas: ${jogadasCompletas}</strong>`;
     } else {
         const jogadorAtual = jogo && jogo.turn() === 'w' ? gameState.nomeJogador1 || "Jogador 1" : gameState.nomeJogador2 || "Jogador 2";
@@ -709,7 +709,7 @@ function atualizarInfo() {
         if (avaliacaoEl) avaliacaoEl.innerHTML = "Nota do lance: -.";
     }
     verificarXeque();
-}
+} 
 
 /**
  * Updates the game state display (mode, players, AI level).
@@ -781,43 +781,48 @@ function enviarMensagemAusencia() {
  * Lida com o início do jogo, lendo as configurações da UI.
  */
 function handleStartGame() {
-    // Definindo os valores fixos diretamente, já que não há caixas de seleção no HTML
-    const modo = "humano"; 
-    const cor = "w"; 
-    const profundidade = 1;
+    // 1. Leitura dos campos reais da bancada (painel HTML)
+    const inputNome = document.getElementById("nome-jogador1");
+    const inputSala = document.getElementById("codigo-sala");
     
-    // Configurando os nomes dos jogadores usando as variáveis corretas do seu sistema
-    const nome1 = "Jogador 1";
-    const nome2 = "Jogador 2";
-    
-    // Configura o Stockfish com base na profundidade/tempo escolhida na UI
+    const meuNome = inputNome && inputNome.value.trim() ? inputNome.value.trim() : "Silvio";
+    const salaLocal = inputSala && inputSala.value.trim() ? inputSala.value.trim() : "";
+
+    if (!salaLocal) {
+        mostrarMensagemTemporaria("Por favor, insira o código da sala.", 2000);
+        return;
+    }
+
+    // 2. Mantemos a sua configuração do Stockfish com base na profundidade/tempo
     const profundidadeEl = document.getElementById("profundidade");
     if (profundidadeEl) {
         const nivelEscolhido = profundidadeEl.value;
-        if (nivelEscolhido) {
+        if (nivelEscolhido && typeof setCurrentLevel === 'function') {
             setCurrentLevel(nivelEscolhido);
         }
     }
-
-    if (modo === "humano-humano") {
-        if (!nome1 || !nome2) {
-            mostrarMensagemTemporaria("Por favor, insira o nome de ambos os jogadores.", 3000);
-            return;
-        }
-    }
     
-    // Zera as variáveis de performance explicitamente ao clicar em Iniciar
-    performanceBrancas = 0;
-    performancePretas = 0;
-    notaUltimaBrancas = 0;
-    notaUltimaPretas = 0;
-    scoreEstavelAnterior = 30; 
-    if (timerEstabilizacao) clearTimeout(timerEstabilizacao);
+    // 3. Mantemos o seu zeramento das variáveis de performance explicitamente
+    if (typeof performanceBrancas !== 'undefined') performanceBrancas = 0;
+    if (typeof performancePretas !== 'undefined') performancePretas = 0;
+    if (typeof notaUltimaBrancas !== 'undefined') notaUltimaBrancas = 0;
+    if (typeof notaUltimaPretas !== 'undefined') notaUltimaPretas = 0;
+    if (typeof scoreEstavelAnterior !== 'undefined') scoreEstavelAnterior = 30; 
+    if (typeof timerEstabilizacao !== 'undefined' && timerEstabilizacao) {
+        clearTimeout(timerEstabilizacao);
+    }
 
-    // Chama a função de início no game-state
-    iniciarNovoJogo(modo, cor, nome1, nome2);
+    // 4. Conexão com o Servidor (Substitui o antigo iniciarNovoJogo forçado)
+    window.meuNome = meuNome;
+    
+    if (typeof socket !== 'undefined' && socket) {
+        // Envia a solicitação com a etiqueta combinada para o servidor
+        socket.emit('entrarNaSala', { sala: salaLocal, nome: meuNome });
+        mostrarMensagemTemporaria("Conectando à sala...", 2000);
+    } else {
+        mostrarMensagemTemporaria("Erro: Servidor não conectado.", 2000);
+    }
 }
-
 /**
  * Lida com a mudança de modo (IA vs Humano) para mostrar/esconder as configurações de nome.
  */
@@ -943,25 +948,26 @@ if (typeof window !== 'undefined') {
     window.getJogoInstance = getJogoInstance; 
 }
 
+
 // ========================================================
 // EXPORTAÇÕES DE MÓDULO (Bloco Único e Final Absoluto)
 // ========================================================
 export { 
-    criarTabuleiro, 
-    getCasaSelecionada, 
+    criarTabuleiro,
+//    getCasaSelecionada, 
     setCasaSelecionada, 
-    updateCapturesDisplay, 
-    mostrarCor, 
-    mostrarMensagemTemporaria, 
+//    updateCapturesDisplay, 
+    mostrarCor,  // ver se é  utilizado
+    mostrarMensagemTemporaria, // ver se é  utilizado
     atualizarAvaliacao, 
-    mostrarEmojiAvaliacao, 
-    verificarXeque, 
-    mostrarManual, 
-    mostrarGerenciarTreinos, 
-    voltarAoJogo, 
+    mostrarEmojiAvaliacao, // ver se é utilizado
+//    verificarXeque, 
+//    mostrarManual, 
+//    mostrarGerenciarTreinos, 
+//    voltarAoJogo, 
     atualizarInfo, 
     atualizarEstadoJogo, 
     mostrarSugestoes, 
     bindUIEvents,
-    carregarEstadoDeJogo
+//    carregarEstadoDeJogo
 };

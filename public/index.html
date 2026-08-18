@@ -1,99 +1,137 @@
-<script type="text/javascript">
-        var gk_isXlsx = false;
-        var gk_xlsxFileLookup = {};
-        var gk_fileData = {};
-        function filledCell(cell) {
-          return cell !== '' && cell != null;
-        }
-        function loadFileData(filename) {
-        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
-            try {
-                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
-                var firstSheetName = workbook.SheetNames[0];
-                var worksheet = workbook.Sheets[firstSheetName];
-
-                // Convert sheet to JSON to filter blank rows
-                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
-                // Filter out blank rows (rows where all cells are empty, null, or undefined)
-                var filteredData = jsonData.filter(row => row.some(filledCell));
-
-                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
-                var headerRowIndex = filteredData.findIndex((row, index) =>
-                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
-                );
-                // Fallback
-                if (headerRowIndex === -1 || headerRowIndex > 25) {
-                  headerRowIndex = 0;
-                }
-
-                // Convert filtered JSON back to CSV
-                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
-                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
-                return csv;
-            } catch (e) {
-                console.error(e);
-                return "";
-            }
-        }
-        return gk_fileData[filename] || "";
-        }
-        </script><!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Xadrez On-line</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-            background-color: #f0f0f0;
-            padding: 20px;
-        }
-        h1 {
-            color: #000;
-            margin-top: 20px;
-            margin-bottom: 40px;
-            position: relative;
-            z-index: 1;
-            font-size: 2em;
-        }
-        .image-container {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            margin-bottom: 20px;
-            width: 100%; /* Garante que o contêiner ocupe toda a largura disponível */
-        }
-        img {
-            width: 80%; /* Ajusta a largura para ser grande, mas caber na tela */
-            max-width: 300px; /* Define um tamanho máximo para evitar que fique muito grande em telas grandes */
-            height: auto; /* Mantém as proporções da imagem */
-        }
-        a.button {
-            display: inline-block;
-            padding: 10px 20px;
-            font-size: 16px;
-            color: white;
-            background-color: #4CAF50;
-            text-decoration: none;
-            border-radius: 5px;
-            cursor: pointer;
-        }
-        a.button:hover {
-            background-color: #45a049;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Xadrez Tabuleiro Neutro</title>
+  <link rel="icon" href="data:,">
+  
+  <!-- Link para o arquivo CSS externo -->
+  <link rel="stylesheet" href="style.css">
+
+  <style>
+    /* Estilização para cobrir integralmente a área do tabuleiro com a imagem inicial */
+    .board-container {
+      position: relative;
+    }
+    #capa-inicial {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover; /* Garante que a imagem preencha 100% do espaço da janela do tabuleiro */
+      z-index: 10;
+      border-radius: 4px;
+    }
+  </style>
+
+  <!-- Carregar uma versão estável de chess.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script>
+    // Verificar se Chess foi carregado corretamente
+    if (typeof Chess === "undefined") {
+      console.error("Erro: A biblioteca chess.js não foi carregada corretamente.");
+      document.body.innerHTML = "<h1>Erro: Não foi possível carregar a biblioteca de xadrez. Verifique sua conexão ou tente recarregar a página.</h1>";
+    } else {
+      // Definir Chess globalmente
+      window.Chess = Chess;
+      // Inicializar o jogo somente após Chess estar disponível
+      window.jogo = new Chess();
+    }
+  </script>
+  <!-- Carregar os outros scripts somente após Chess e jogo estarem definidos -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="ui.js"></script>
+  <script type="module" src="script.js"></script>
 </head>
 <body>
-    <h1>XADREZ ON-LINE</h1>
-    <div class="image-container">
-        <img src="cavaloinicial.jpg" alt="Imagem inicial de um cavalo de xadrez">
+
+  <h2 id="main-title" style="text-align: center;">XADREZ TABULEIRO NEUTRO</h2>
+
+  <div class="grupo-botoes">
+    <div class="config-container">
+      <!-- Exibição direta dos campos de texto na bancada -->
+      <div id="config-humano-humano" style="display: inline-flex; align-items: center; gap: 15px; width: 100%;">
+        <label style="white-space: nowrap;">Seu Nome:
+          <input type="text" id="nome-jogador1" placeholder="Seu nome" style="width: 120px; padding: 4px;">
+        </label>
+        <label style="white-space: nowrap;">Sala:
+          <input type="text" id="codigo-sala" placeholder="Ex: 123" style="width: 80px; padding: 4px;">
+        </label>
+      </div>
     </div>
-    <a href="jogo.html" class="button">Iniciar</a>
+  </div>
+
+  <div class="grupo-botoes top-controls-container">
+    <button id="btn-iniciar">🎲 Conectar e Iniciar</button>
+    <button id="btn-confirmar">✅ Jogue</button>
+    <button id="btn-voltar">◀</button>
+    <button id="btn-avancar">▶</button>
+    <button id="btn-retomar">✔️ Retomar</button>
+    <button id="btn-manual">📘 Instruções</button>
+  </div>
+
+  <div id="estado-jogo">Insira seu nome e o código da sala para conectar.</div>
+
+  <div id="mouse-coord"></div>
+
+  <!-- Janela do Tabuleiro com a Capa de Abertura embutida -->
+  <div id="tabuleiro" class="board-container">
+    <img id="capa-inicial" src="cavaloinicial.jpg" alt="Imagem inicial do xadrez">
+  </div>
+  
+  <div id="capturas">
+    Brancas capturaram: <br>
+    Pretas capturaram:
+  </div>
+
+  <div id="info"></div>
+  <div id="temp-message-area"></div>
+
+  <!-- Bloco de Instruções Higienizado para Jogo Online -->
+  <div id="manual" style="display: none;">
+    <h2>Como Jogar com um Amigo à Distância</h2>
+    <p>Para jogar, você e seu oponente precisam combinar um <strong>Código de Sala</strong>. É como escolher a mesma mesa em um clube de xadrez.</p>
+    
+    <h3 style="margin-top: 15px;">Passo a Passo Simples:</h3>
+    <ol style="padding-left: 20px; line-height: 1.6;">
+      <li><strong>Combine com seu amigo:</strong> Escolha uma palavra ou número simples (por exemplo: <code>1234</code> ou <code>xadrez</code>) e mande para ele por mensagem.</li>
+      <li><strong>Preencha os campos acima:</strong> 
+        <br>• No campo <strong>Seu Nome</strong>, digite como você quer ser chamado.
+        <br>• No campo <strong>Sala de Jogo</strong>, digite exatamente o código que vocês combinaram.
+      </li>
+      <li><strong>Ligue o Tabuleiro:</strong> Clique no botão 🎲 <strong>Conectar e Iniciar</strong>. Peça para o seu amigo fazer o mesmo no computador dele, usando o mesmo código de sala.</li>
+      <li><strong>Movimentando as peças:</strong> Clique primeiro na peça que deseja mover e depois na casa para onde ela deve ir.</li>
+      <li><strong>Transmitindo a jogada:</strong> Quando tiver certeza do seu lance, clique no botão verde ✅ <strong>Jogue</strong>. A peça se moverá sozinha na tela do seu amigo, em tempo real!</li>
+    </ol>
+
+    <hr style="border: 0; border-top: 1px solid #ccc; margin: 15px 0;">
+    <p style="font-size: 0.9em;">💡 <em>Dica: Você pode usar os botões ◀ e ▶ para rever os lances ocorridos na partida, e o botão <strong>Retomar</strong> para voltar a jogar a partir daquela posição.</em></p>
+    <p><strong>Dúvidas ou Comentários? (Telegram: 't.me/SilvioAurich')</strong></p>
+    
+    <button onclick="voltarAoJogo()" style="margin-top: 10px; padding: 6px 12px; cursor: pointer;">⬅️ Voltar ao Jogo</button>
+  </div>
+
+  <!-- Script para ocultar a capa ao iniciar -->
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const btnIniciar = document.getElementById('btn-iniciar');
+      const capaInicial = document.getElementById('capa-inicial');
+      
+      if (btnIniciar && capaInicial) {
+        btnIniciar.addEventListener('click', () => {
+          capaInicial.style.display = 'none';
+        });
+      }
+    });
+  </script>
 </body>
+
+<!-- ChatBot Flutuante -->
+<script 
+ async 
+ src="https://app.gptmaker.ai/widget/3E0F14D02CF331C2D17D0EF466D45D59/float.js">
+</script>
+        
 </html>
