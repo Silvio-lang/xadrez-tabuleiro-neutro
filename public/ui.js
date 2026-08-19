@@ -16,6 +16,7 @@ import {
 } from './stockfish-manager.js';
 // Importação crítica para o funcionamento da lista de treinos
 import { atualizarListaProblemas, salvarPosicaoAtual, carregarProblema } from './pos_salvas.js'; 
+import { enviarJogadaRede } from './script.js';
 
 // DOM elements 
 let mainTitleEl = null; 
@@ -205,9 +206,17 @@ function handleSquareClick(posicao) {
         const movimentoParaCasa = movimentosPossiveis.find(m => m.to === posicao);
 
         if (movimentoParaCasa) {
+            // Atua no painel local (o seu tabuleiro)
             moverPeca(casaSelecionada, posicao, movimentoParaCasa.promotion); 
             setCasaSelecionada(null); 
             
+            // --- NOVA FIAÇÃO: Transmite a jogada para a rede ---
+            // Se for partida online e o rádio estiver ligado, envia o sinal para o oponente
+            if (gameState.modoJogo === "humano-humano" || typeof socket !== 'undefined') {
+                enviarJogadaRede(casaSelecionada, posicao, movimentoParaCasa.promotion);
+            }
+            // ----------------------------------------------------
+
             if (gameState.modoJogo === "humano-ia" && jogo.turn() !== gameState.corUsuario && !jogo.game_over()) {
                 pausarParaConfirmacao();
             }
@@ -683,7 +692,7 @@ function atualizarInfo() {
     if (!infoEl) return;
     const jogo = getJogoInstance();
     if (!jogo) {
-        infoEl.innerHTML = '<strong>Aguardando Iniciar Partida...</strong>';
+        infoEl.innerHTML = 'Aguardando Iniciar Partida...';
         return;
     }
 
@@ -693,23 +702,26 @@ function atualizarInfo() {
 
     let texto;
     if (gameState.modoJogo === "humano-humano") {
-        const jog1 = gameState.nomeJogador1 || "Jogador 1";
-        const jog2 = gameState.nomeJogador2 || "Jogador 2";
-        const jogadorDaVez = jogo.turn() === gameState.corUsuario ? jog1 : jog2;
+        // --- ETIQUETA OFICIAL DIRETO DO SERVIDOR ---
+        // Se o gameState já tiver os nomes salvos pela rede, usa eles; senão, usa um padrão seguro
+        const nomeBrancas = gameState.nomeBrancas || gameState.nomeJogador1 || "Brancas";
+        const nomePretas = gameState.nomePretas || gameState.nomeOponente || gameState.nomeJogador2 || "Pretas";
+
+        const jogadorDaVez = jogo.turn() === 'w' ? nomeBrancas : nomePretas;
         
-        // Mantém apenas a indicação da vez de jogar, evitando duplicar os nomes do topo
         texto = `A jogar: ${jogadorDaVez} (${mostrarCor(jogo.turn())})`;
-        infoEl.innerHTML = `<strong>${texto} | Jogadas: ${jogadasCompletas}</strong>`;
+        infoEl.innerHTML = `${texto} | Jogadas: ${jogadasCompletas}`;
+        
     } else {
         const jogadorAtual = jogo && jogo.turn() === 'w' ? gameState.nomeJogador1 || "Jogador 1" : gameState.nomeJogador2 || "Jogador 2";
         const corAtual = jogo && jogo.turn() === 'w' ? 'Br' : 'Pr';
         texto = `A jogar: ${jogadorAtual} (${corAtual})`;
-        infoEl.innerHTML = `<strong>${texto} | Jogadas: ${jogadasCompletas}</strong>`;
-        if (sugestoesLinhaEl) sugestoesLinhaEl.innerHTML = "<span>Sugestões apenas no modo IA</span>";
+        infoEl.innerHTML = `${texto} | Jogadas: ${jogadasCompletas}`;
+        if (sugestoesLinhaEl) sugestoesLinhaEl.innerHTML = "Sugestões apenas no modo IA";
         if (avaliacaoEl) avaliacaoEl.innerHTML = "Nota do lance: -.";
     }
     verificarXeque();
-} 
+}
 
 /**
  * Updates the game state display (mode, players, AI level).

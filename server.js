@@ -51,64 +51,68 @@ io.on('connection', (socket) => {
 
     // Escuta o pedido de entrada em uma sala específica
 socket.on('entrarNaSala', (dados) => {
-        const salaId = dados.sala;
-        
-        // Memoriza o nome do jogador no próprio socket (o "crachá" dele)
-        socket.nomeJogador = dados.nome || "Desconhecido";
-        
-        // Verifica quantas conexões já existem nesta sala
-        const clientesNaSala = io.sockets.adapter.rooms.get(salaId);
-        const numClientes = clientesNaSala ? clientesNaSala.size : 0;
+    const salaId = dados.sala;
+    
+    // --- NOVA FIAÇÃO: Grava a sala na memória do cabo de conexão ---
+    socket.sala = salaId;
+    
+    // Memoriza o nome do jogador no próprio socket (o "crachá" dele)
+    socket.nomeJogador = dados.nome || "Desconhecido";
+    
+    // Verifica quantas conexões já existem nesta sala
+    const clientesNaSala = io.sockets.adapter.rooms.get(salaId);
+    const numClientes = clientesNaSala ? clientesNaSala.size : 0;
 
-        if (numClientes === 0) {
-            // Primeira máquina a conectar assume a barra principal (Brancas)
-            socket.join(salaId);
-            socket.cor = 'w';
-            socket.emit('statusPareamento', { mensagem: `Sala ${salaId} criada! Aguardando oponente...` });
-        } else if (numClientes === 1) {
-            // Segunda máquina a conectar assume a barra secundária (Pretas)
-            socket.join(salaId);
-            socket.cor = 'b';
+    if (numClientes === 0) {
+        // Primeira máquina a conectar assume a barra principal (Brancas)
+        socket.join(salaId);
+        socket.cor = 'w';
+        socket.emit('statusPareamento', { mensagem: `Sala ${salaId} criada! Aguardando oponente...` });
+    } else if (numClientes === 1) {
+        // Segunda máquina a conectar assume a barra secundária (Pretas)
+        socket.join(salaId);
+        socket.cor = 'b';
 
-            // Identifica quem é o Jogador 1 (que já estava na sala esperando)
-            let idJogador1;
-            for (const clientId of clientesNaSala) {
-                idJogador1 = clientId; 
-                break; // Pega o primeiro ID do conjunto
-            }
-            const socketJogador1 = io.sockets.sockets.get(idJogador1);
-            
-            // Cruzamento dos nomes
-            const nomeJ1 = socketJogador1.nomeJogador;
-            const nomeJ2 = socket.nomeJogador;
-
-            // Envia o sinal de partida para a máquina 1, informando o nome da máquina 2
-            socket.to(salaId).emit('inicioPartida', { 
-                cor: 'w', 
-                sala: salaId, 
-                mensagem: 'Oponente conectado! Você joga com as Brancas.',
-                nomeOponente: nomeJ2 
-            });
-            
-            // Envia o sinal de partida para a máquina 2, informando o nome da máquina 1
-            socket.emit('inicioPartida', { 
-                cor: 'b', 
-                sala: salaId, 
-                mensagem: 'Conectado! Você joga com as Pretas.',
-                nomeOponente: nomeJ1 
-            });
-        } else {
-            socket.emit('erroSala', { mensagem: 'Esta sala já está cheia!' });
+        // Identifica quem é o Jogador 1 (que já estava na sala esperando)
+        let idJogador1;
+        for (const clientId of clientesNaSala) {
+            idJogador1 = clientId; 
+            break; // Pega o primeiro ID do conjunto
         }
-    });
+        const socketJogador1 = io.sockets.sockets.get(idJogador1);
+        
+        // Cruzamento dos nomes
+        const nomeJ1 = socketJogador1.nomeJogador;
+        const nomeJ2 = socket.nomeJogador;
 
-    // Recebe a jogada de um jogador e envia para o oponente na mesma sala
-    socket.on('jogadaOponente', (dadosJogada) => {
-        console.log(`DEBUG [Servidor Central]: Jogada retransmitida na sala [${socket.sala}]:`, dadosJogada);
-        if (socket.sala) {
-            socket.to(socket.sala).emit('jogadaOponente', dadosJogada);
-        }
-    });
+        // Envia o sinal de partida para a máquina 1, informando o nome da máquina 2
+        socket.to(salaId).emit('inicioPartida', { 
+            cor: 'w', 
+            sala: salaId, 
+            mensagem: 'Oponente conectado! Você joga com as Brancas.',
+            nomeOponente: nomeJ2 
+        });
+        
+        // Envia o sinal de partida para a máquina 2, informando o nome da máquina 1
+        socket.emit('inicioPartida', { 
+            cor: 'b', 
+            sala: salaId, 
+            mensagem: 'Conectado! Você joga com as Pretas.',
+            nomeOponente: nomeJ1 
+        });
+    } else {
+        socket.emit('erroSala', { mensagem: 'Esta sala já está cheia!' });
+    }
+});
+
+// Recebe a jogada de um jogador e envia para o oponente na mesma sala
+socket.on('fazerJogada', (dadosJogada) => {
+    console.log(`DEBUG [Servidor Central]: Jogada recebida e retransmitida na sala [${socket.sala}]:`, dadosJogada);
+    if (socket.sala) {
+        // Aqui sim o servidor retransmite como 'jogadaOponente' para o outro painel
+        socket.to(socket.sala).emit('jogadaOponente', dadosJogada);
+    }
+});
 
     // Tratamento de desconexão
     socket.on('disconnect', () => {

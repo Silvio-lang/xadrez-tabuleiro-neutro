@@ -1,3 +1,4 @@
 *.md
 *.bat
 .geminiignore
+node_modules/
